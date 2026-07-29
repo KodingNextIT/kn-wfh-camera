@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Capture</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&display=swap');
+  *{box-sizing:border-box;}
+  body{
+    margin:0; min-height:100vh; background:#1A2332; color:#F5F2EC;
+    font-family:'Inter',system-ui,sans-serif; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; padding:20px;
+  }
+  h1{font-family:'Space Grotesk',sans-serif; font-size:18px; margin:0 0 16px;}
+  .stage{
+    position:relative; width:100%; max-width:420px; aspect-ratio:4/3; background:#000;
+    border-radius:10px; overflow:hidden; margin-bottom:16px; border:1px solid rgba(255,255,255,.15);
+  }
+  .stage video, .stage canvas{width:100%; height:100%; object-fit:cover; display:block;}
+  .stage canvas{display:none;}
+  .hint{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    color:rgba(255,255,255,.5); font-size:13px; text-align:center; padding:20px;
+  }
+  .row{display:flex; gap:10px; width:100%; max-width:420px;}
+  button{
+    flex:1; font-family:'Inter',sans-serif; font-weight:600; font-size:14px;
+    border:none; border-radius:8px; padding:13px 18px; cursor:pointer;
+  }
+  .primary{background:#C68A2E; color:#1A2332;}
+  .primary:disabled{background:#5B6B7C; cursor:not-allowed;}
+  .ghost{background:transparent; color:#F5F2EC; border:1px solid rgba(255,255,255,.25);}
+  .note{font-size:11.5px; color:rgba(245,242,236,.5); margin-top:14px; text-align:center; max-width:420px;}
+</style>
+</head>
+<body>
+  <h1>Take your attendance photo</h1>
+  <div class="stage" id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="hint" id="hint">Requesting camera access…</div>
+  </div>
+  <div class="row" id="captureRow" style="display:none;">
+    <button class="primary" id="captureBtn">Capture</button>
+  </div>
+  <div class="row" id="confirmRow" style="display:none;">
+    <button class="ghost" id="retakeBtn">Retake</button>
+    <button class="primary" id="sendBtn">Use this photo</button>
+  </div>
+  <div class="note">This window will close automatically after you confirm. Make sure pop-ups are allowed for this site.</div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const hint = document.getElementById('hint');
+    let photoBase64 = null;
+
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 }, audio: false })
+      .then(stream => {
+        video.srcObject = stream;
+        hint.style.display = 'none';
+        document.getElementById('captureRow').style.display = 'flex';
+      })
+      .catch(() => {
+        hint.textContent = 'Camera not accessible. Please allow camera permission for this page and reload.';
+      });
+
+    document.getElementById('captureBtn').addEventListener('click', () => {
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      photoBase64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+      video.style.display = 'none'; canvas.style.display = 'block';
+      document.getElementById('captureRow').style.display = 'none';
+      document.getElementById('confirmRow').style.display = 'flex';
+    });
+
+    document.getElementById('retakeBtn').addEventListener('click', () => {
+      photoBase64 = null;
+      video.style.display = 'block'; canvas.style.display = 'none';
+      document.getElementById('confirmRow').style.display = 'none';
+      document.getElementById('captureRow').style.display = 'flex';
+    });
+
+    document.getElementById('sendBtn').addEventListener('click', () => {
+      if (!photoBase64 || !window.opener) return;
+      window.opener.postMessage({ type: 'ATTENDANCE_PHOTO', photoBase64: photoBase64 }, '*');
+      if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+      window.close();
+    });
+  </script>
+</body>
+</html>
