@@ -55,16 +55,23 @@
     const canvas = document.getElementById('canvas');
     const hint = document.getElementById('hint');
     let photoBase64 = null;
+    let camDeviceLabel = '';
 
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 }, audio: false })
       .then(stream => {
         video.srcObject = stream;
+        const track = stream.getVideoTracks()[0];
+        camDeviceLabel = track ? (track.label || '') : '';
         hint.style.display = 'none';
         document.getElementById('captureRow').style.display = 'flex';
       })
       .catch(() => {
         hint.textContent = 'Camera not accessible. Please allow camera permission for this page and reload.';
       });
+
+    window.addEventListener('beforeunload', () => {
+      if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+    });
 
     document.getElementById('captureBtn').addEventListener('click', () => {
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
@@ -84,7 +91,7 @@
 
     document.getElementById('sendBtn').addEventListener('click', () => {
       if (!photoBase64 || !window.opener) return;
-      window.opener.postMessage({ type: 'ATTENDANCE_PHOTO', photoBase64: photoBase64 }, '*');
+      window.opener.postMessage({ type: 'ATTENDANCE_PHOTO', photoBase64: photoBase64, camDeviceLabel: camDeviceLabel }, '*');
       if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
       window.close();
     });
