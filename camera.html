@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Camera Capture</title>
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&display=swap');
   *{box-sizing:border-box;}
@@ -56,6 +57,12 @@
     const hint = document.getElementById('hint');
     let photoBase64 = null;
     let camDeviceLabel = '';
+    let faceModelReady = false;
+
+    const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights';
+    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL)
+      .then(() => { faceModelReady = true; })
+      .catch(() => { faceModelReady = false; }); // kalau gagal load, deteksi wajah dilewati (tidak block user)
 
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 }, audio: false })
       .then(stream => {
@@ -73,13 +80,36 @@
       if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
     });
 
-    document.getElementById('captureBtn').addEventListener('click', () => {
+    document.getElementById('captureBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('captureBtn');
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
+
+      if (faceModelReady) {
+        try {
+          const detection = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions());
+          if (!detection) {
+            btn.disabled = false;
+            btn.textContent = 'Capture';
+            hint.style.display = 'flex';
+            hint.textContent = 'No face detected. Please face the camera directly and try again.';
+            setTimeout(() => { hint.style.display = 'none'; }, 3000);
+            return;
+          }
+        } catch (e) {
+          // deteksi gagal jalan (error teknis) -> jangan block user, lanjutkan seperti biasa
+        }
+      }
+
       photoBase64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
       video.style.display = 'none'; canvas.style.display = 'block';
       document.getElementById('captureRow').style.display = 'none';
       document.getElementById('confirmRow').style.display = 'flex';
+      btn.disabled = false;
+      btn.textContent = 'Capture';
     });
 
     document.getElementById('retakeBtn').addEventListener('click', () => {
