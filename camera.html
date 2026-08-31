@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Camera Capture</title>
 <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.11.0/dist/tf-core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter@4.11.0/dist/tf-converter.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl@4.11.0/dist/tf-backend-webgl.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&display=swap');
   *{box-sizing:border-box;}
@@ -58,11 +62,20 @@
     let photoBase64 = null;
     let camDeviceLabel = '';
     let faceModelReady = false;
+    let poseModelReady = false;
+    let poseDetector = null;
 
     const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@master/weights';
     faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL)
       .then(() => { faceModelReady = true; })
       .catch(() => { faceModelReady = false; }); // kalau gagal load, deteksi wajah dilewati (tidak block user)
+
+    poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
+      modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING
+    }).then(detector => {
+      poseDetector = detector;
+      poseModelReady = true;
+    }).catch(() => { poseModelReady = false; }); // gagal load -> deteksi framing dilewati (tidak block user)
 
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 480, height: 360 }, audio: false })
       .then(stream => {
@@ -96,6 +109,29 @@
             btn.textContent = 'Capture';
             hint.style.display = 'flex';
             hint.textContent = 'No face detected. Please face the camera directly and try again.';
+            setTimeout(() => { hint.style.display = 'none'; }, 3000);
+            return;
+          }
+        } catch (e) {
+          // deteksi gagal jalan (error teknis) -> jangan block user, lanjutkan seperti biasa
+        }
+      }
+
+      if (poseModelReady && poseDetector) {
+        try {
+          const poses = await poseDetector.estimatePoses(canvas);
+          const keypoints = poses[0] ? poses[0].keypoints : [];
+          const SCORE_MIN = 0.3;
+          const leftShoulder = keypoints.find(k => k.name === 'left_shoulder');
+          const rightShoulder = keypoints.find(k => k.name === 'right_shoulder');
+          const bahuTerlihat = leftShoulder && rightShoulder &&
+            leftShoulder.score > SCORE_MIN && rightShoulder.score > SCORE_MIN;
+
+          if (!bahuTerlihat) {
+            btn.disabled = false;
+            btn.textContent = 'Capture';
+            hint.style.display = 'flex';
+            hint.textContent = 'Please move back so your shoulders are visible in the frame, then try again.';
             setTimeout(() => { hint.style.display = 'none'; }, 3000);
             return;
           }
