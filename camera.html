@@ -50,6 +50,7 @@
       <div style="font-size:12.5px; font-weight:700; color:var(--success, #3F7D5C); margin-bottom:6px; letter-spacing:.03em;">✅ DO</div>
       <ul style="font-size:13px; color:#333; line-height:1.55; padding-left:20px; margin:0 0 16px;">
         <li>Face the camera directly — make sure your face is clearly visible.</li>
+        <li>Wear complete company attire/uniform, and make sure it is clearly visible in the photo.</li>
         <li>Use good lighting — take your photo in a well-lit area.</li>
         <li>Keep your face centered in the middle of the frame.</li>
         <li>Use a clear photo — not blurry or pixelated.</li>
@@ -145,6 +146,11 @@
       if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
     });
 
+    let faceFailCount = 0;
+    let poseFailCount = 0;
+    let photoQualityFlags = [];
+    const MAX_RETRY_BEFORE_ALLOW = 2; // setelah gagal sebanyak ini, tetap loloskan (jangan bikin user stuck)
+
     document.getElementById('captureBtn').addEventListener('click', async () => {
       const btn = document.getElementById('captureBtn');
       btn.disabled = true;
@@ -157,12 +163,20 @@
         try {
           const detection = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions());
           if (!detection) {
-            btn.disabled = false;
-            btn.textContent = 'Capture';
-            hint.style.display = 'flex';
-            hint.textContent = 'No face detected. Please face the camera directly and try again.';
-            setTimeout(() => { hint.style.display = 'none'; }, 3000);
-            return;
+            faceFailCount++;
+            if (faceFailCount <= MAX_RETRY_BEFORE_ALLOW) {
+              btn.disabled = false;
+              btn.textContent = 'Capture';
+              hint.style.display = 'flex';
+              hint.textContent = 'No face detected. Please face the camera directly and try again.';
+              setTimeout(() => { hint.style.display = 'none'; }, 3000);
+              return;
+            }
+            // Sudah gagal beberapa kali -> tetap loloskan, jangan bikin user stuck.
+            // Cukup dicatat sebagai flag, bukan diblokir terus-terusan (bisa jadi kamera/lighting jelek).
+            photoQualityFlags.push('face_not_detected_after_retries');
+          } else {
+            faceFailCount = 0;
           }
         } catch (e) {
           // deteksi gagal jalan (error teknis) -> jangan block user, lanjutkan seperti biasa
@@ -180,12 +194,18 @@
             leftShoulder.score > SCORE_MIN && rightShoulder.score > SCORE_MIN;
 
           if (!bahuTerlihat) {
-            btn.disabled = false;
-            btn.textContent = 'Capture';
-            hint.style.display = 'flex';
-            hint.textContent = 'Please move back so your shoulders are visible in the frame, then try again.';
-            setTimeout(() => { hint.style.display = 'none'; }, 3000);
-            return;
+            poseFailCount++;
+            if (poseFailCount <= MAX_RETRY_BEFORE_ALLOW) {
+              btn.disabled = false;
+              btn.textContent = 'Capture';
+              hint.style.display = 'flex';
+              hint.textContent = 'Please move back so your shoulders are visible in the frame, then try again.';
+              setTimeout(() => { hint.style.display = 'none'; }, 3000);
+              return;
+            }
+            photoQualityFlags.push('shoulders_not_detected_after_retries');
+          } else {
+            poseFailCount = 0;
           }
         } catch (e) {
           // deteksi gagal jalan (error teknis) -> jangan block user, lanjutkan seperti biasa
@@ -209,7 +229,7 @@
 
     document.getElementById('sendBtn').addEventListener('click', () => {
       if (!photoBase64 || !window.opener) return;
-      window.opener.postMessage({ type: 'ATTENDANCE_PHOTO', photoBase64: photoBase64, camDeviceLabel: camDeviceLabel }, '*');
+      window.opener.postMessage({ type: 'ATTENDANCE_PHOTO', photoBase64: photoBase64, camDeviceLabel: camDeviceLabel, photoQualityFlags: photoQualityFlags }, '*');
       if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
       window.close();
     });
